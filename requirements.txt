@@ -1,0 +1,7 @@
+streamlit==1.46.1
+torch==2.7.1+cpu
+torchvision==0.22.1+cpu
+Pillow==11.3.0
+numpy==2.2.6
+pytest==8.4.1
+--extra-index-url https://download.pytorch.org/whl/cpu
