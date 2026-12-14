@@ -1,0 +1,25 @@
+- name: Ensure application namespace exists
+  kubernetes.core.k8s:
+    name: versig
+    api_version: v1
+    kind: Namespace
+    state: present
+- name: Apply application deployment, service, and autoscaler
+  kubernetes.core.k8s:
+    state: present
+    src: "{{ playbook_dir }}/../k8s/app.yaml"
+- name: Set deployable application image
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: versig
+        namespace: versig
+      spec:
+        template:
+          spec:
+            containers:
+              - name: app
+                image: "{{ versig_image | default('docker.io/' ~ lookup('env', 'DOCKERHUB_USERNAME') ~ '/versig:latest') }}"

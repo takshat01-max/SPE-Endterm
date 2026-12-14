@@ -1,0 +1,7 @@
+- name: Configure Versig Kubernetes application and observability
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  roles:
+    - kubernetes
+    - observability

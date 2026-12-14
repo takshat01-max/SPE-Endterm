@@ -1,0 +1,8 @@
+- name: Apply Elasticsearch, Kibana, Logstash pipeline, and services
+  kubernetes.core.k8s:
+    state: present
+    src: "{{ playbook_dir }}/../k8s/elk.yaml"
+- name: Apply Logstash deployment and service
+  kubernetes.core.k8s:
+    state: present
+    src: "{{ playbook_dir }}/../k8s/logstash.yaml"
