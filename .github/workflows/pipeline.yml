@@ -1,0 +1,97 @@
+name: Validate, publish, and deploy
+on:
+  pull_request:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+permissions:
+  contents: read
+  id-token: write
+  packages: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11', cache: pip }
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+      - run: docker build -t versig:ci .
+      - name: Dependency audit
+        if: github.event_name == 'schedule'
+        run: pip install pip-audit && pip-audit -r requirements.txt
+  publish-deploy:
+    needs: validate
+    if: (github.event_name == 'push' || github.event_name == 'release' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/versig
+      IMAGE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read deployment secrets from Vault
+        id: vault
+        if: vars.VAULT_ADDR != ''
+        uses: hashicorp/vault-action@v3
+        with:
+          url: ${{ vars.VAULT_ADDR }}
+          method: jwt
+          role: ${{ vars.VAULT_GITHUB_ROLE }}
+          secrets: |
+            secret/data/versig/dockerhub username | DOCKERHUB_USERNAME ;
+            secret/data/versig/dockerhub password | DOCKERHUB_TOKEN ;
+            secret/data/versig/kubernetes config_b64 | KUBECONFIG_B64
+      - name: Select registry and cluster credentials
+        env:
+          VAULT_USERNAME: ${{ steps.vault.outputs.DOCKERHUB_USERNAME }}
+          VAULT_TOKEN: ${{ steps.vault.outputs.DOCKERHUB_TOKEN }}
+          VAULT_KUBECONFIG: ${{ steps.vault.outputs.KUBECONFIG_B64 }}
+          SECRET_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          SECRET_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          SECRET_KUBECONFIG: ${{ secrets.KUBECONFIG_B64 }}
+        run: |
+          echo "DOCKERHUB_USERNAME=${VAULT_USERNAME:-$SECRET_USERNAME}" >> "$GITHUB_ENV"
+          echo "DOCKERHUB_TOKEN=${VAULT_TOKEN:-$SECRET_TOKEN}" >> "$GITHUB_ENV"
+          echo "KUBECONFIG_B64=${VAULT_KUBECONFIG:-$SECRET_KUBECONFIG}" >> "$GITHUB_ENV"
+      - name: Docker Hub login
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ env.IMAGE_TAG }}
+            ${{ github.event_name == 'push' && format('{0}:latest', env.IMAGE) || '' }}
+      - uses: azure/setup-kubectl@v4
+      - name: Configure cluster access
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "$KUBECONFIG_B64" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+      - name: Deploy stack and application
+        run: |
+          kubectl apply -f k8s/namespace.yaml
+          kubectl apply -f k8s/elk.yaml -f k8s/logstash.yaml
+          kubectl apply -f k8s/app.yaml
+          kubectl set image deployment/versig app="$IMAGE:$IMAGE_TAG" -n versig
+          kubectl rollout status deployment/versig -n versig --timeout=180s
+      - name: Verify service health
+        run: |
+          kubectl port-forward -n versig service/versig 18501:80 >/tmp/versig-port-forward.log 2>&1 &
+          PF_PID=$!
+          trap 'kill "$PF_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18501/_stcore/health; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/versig-port-forward.log
+          exit 1
