@@ -14,7 +14,7 @@ Open the app at <http://localhost:8501>, Kibana at <http://localhost:5601>, and 
 
 ## CI/CD flow
 
-`.github/workflows/pipeline.yml` validates pull requests, builds the image after checks pass, publishes commit-SHA images for pushes to `main`, publishes release-tagged images for GitHub Releases, and supports manual runs. A weekly scheduled run audits pinned Python dependencies. Pull requests never publish or deploy. A PR merge creates a `push` event on `main`, which runs the release path. GitHub Actions is the rubric-permitted Jenkins equivalent: GitHub push/PR events start jobs directly, so Jenkins GitHub Hook Trigger and GITScm polling are unnecessary.
+`.github/workflows/pipeline.yml` runs tests and a Docker build for pull requests, pushes to any branch, published releases, manual runs, the weekly schedule, issue events, and newly created issue comments. A weekly scheduled run also audits Python dependencies. Only pushes to `main`, published releases, and authorized manual runs can publish or deploy, and only after deployment is enabled. Issue activity and pull requests never publish or deploy. A PR merge creates a `push` event on `main`, which runs the release path. GitHub Actions is the rubric-permitted Jenkins equivalent: GitHub push/PR events start jobs directly, so Jenkins GitHub Hook Trigger and GITScm polling are unnecessary.
 
 The release job deploys the same image built by CI, waits for Kubernetes rollout, and checks the Streamlit health endpoint. On `main`, it also publishes `latest`. Configure a GitHub Actions environment named `production` and one of these credential options:
 

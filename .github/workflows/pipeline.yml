@@ -2,9 +2,11 @@ name: Validate, publish, and deploy
 on:
   pull_request:
   push:
-    branches: [main]
   release:
     types: [published]
+  issues:
+  issue_comment:
+    types: [created]
   workflow_dispatch:
   schedule:
     - cron: '23 5 * * 1'
@@ -27,7 +29,7 @@ jobs:
         run: pip install pip-audit && pip-audit -r requirements.txt
   publish-deploy:
     needs: validate
-    if: (github.event_name == 'push' || github.event_name == 'release' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_ENABLED == 'true'
+    if: vars.DEPLOY_ENABLED == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'release' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     environment: production
     env:
