@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: logstash-pipeline, namespace: versig }
+data:
+  logstash.conf: |
+    input { tcp { port => 5000 codec => json_lines } }
+    output { elasticsearch { hosts => ["http://elasticsearch:9200"] index => "versig-%{+YYYY.MM.dd}" } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: elasticsearch, namespace: versig }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: elasticsearch } }
+  template:
+    metadata: { labels: { app: elasticsearch } }
+    spec:
+      containers:
+        - name: elasticsearch
+          image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+          ports: [{ containerPort: 9200 }]
+          env:
+            - { name: discovery.type, value: single-node }
+            - { name: xpack.security.enabled, value: "false" }
+            - { name: ES_JAVA_OPTS, value: "-Xms512m -Xmx512m" }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: elasticsearch, namespace: versig }
+spec:
+  selector: { app: elasticsearch }
+  ports: [{ port: 9200, targetPort: 9200 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: kibana, namespace: versig }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: kibana } }
+  template:
+    metadata: { labels: { app: kibana } }
+    spec:
+      containers:
+        - name: kibana
+          image: docker.elastic.co/kibana/kibana:8.15.3
+          ports: [{ containerPort: 5601 }]
+          env:
+            - { name: ELASTICSEARCH_HOSTS, value: "http://elasticsearch:9200" }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kibana, namespace: versig }
+spec:
+  selector: { app: kibana }
+  ports: [{ port: 5601, targetPort: 5601 }]
