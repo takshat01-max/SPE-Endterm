@@ -30,7 +30,7 @@ jobs:
   publish-deploy:
     needs: validate
     if: vars.DEPLOY_ENABLED == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'release' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, kind-mlops-repe]
     environment: production
     env:
       IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/versig
