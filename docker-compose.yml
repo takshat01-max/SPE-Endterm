@@ -20,7 +20,7 @@ services:
     restart: unless-stopped
   logstash:
     image: docker.elastic.co/logstash/logstash:8.15.3
-    ports: ["5000:5000"]
+    expose: ["5000"]
     volumes:
       - ./elk/logstash/pipeline:/usr/share/logstash/pipeline:ro
     depends_on: [elasticsearch]
