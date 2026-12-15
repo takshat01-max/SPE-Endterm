@@ -31,7 +31,7 @@ Ansible roles in `ansible/roles/` apply the app and observability components as 
 
 ```sh
 ansible-galaxy collection install -r ansible/requirements.yml
-ansible-playbook -i ansible/inventory/hosts.yml ansible/site.yml
+ansible-playbook -i ansible/inventory/hosts.yml ansible/site.yml 
 ```
 
 ## Demonstration and rubric map
