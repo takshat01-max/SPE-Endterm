@@ -4,6 +4,14 @@ metadata: { name: logstash-pipeline, namespace: versig }
 data:
   logstash.conf: |
     input { tcp { port => 5000 codec => json_lines } }
+    filter {
+      if [service] == "versig" {
+        if [message] =~ /signature_verification_completed outcome=/ {
+          grok { match => { "message" => "^signature_verification_completed outcome=%{WORD:outcome}$" } }
+          mutate { lowercase => ["outcome"] }
+        }
+      }
+    }
     output { elasticsearch { hosts => ["http://elasticsearch:9200"] index => "versig-%{+YYYY.MM.dd}" } }
 ---
 apiVersion: apps/v1

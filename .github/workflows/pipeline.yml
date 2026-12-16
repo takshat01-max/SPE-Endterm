@@ -83,6 +83,8 @@ jobs:
         run: |
           kubectl apply -f k8s/namespace.yaml
           kubectl apply -f k8s/elk.yaml -f k8s/logstash.yaml
+          kubectl rollout restart deployment/logstash -n versig
+          kubectl rollout status deployment/logstash -n versig --timeout=120s
           kubectl apply -f k8s/app.yaml
           kubectl set image deployment/versig app="$IMAGE:$IMAGE_TAG" -n versig
           kubectl rollout status deployment/versig -n versig --timeout=180s
