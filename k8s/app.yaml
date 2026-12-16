@@ -4,12 +4,12 @@ metadata:
   name: versig
   namespace: versig
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels: { app: versig }
   strategy:
     type: RollingUpdate
-    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+    rollingUpdate: { maxUnavailable: 1, maxSurge: 0 }
   template:
     metadata:
       labels: { app: versig }
@@ -30,8 +30,8 @@ spec:
             initialDelaySeconds: 90
             periodSeconds: 20
           resources:
-            requests: { cpu: 250m, memory: 512Mi }
-            limits: { cpu: "1", memory: 2Gi }
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { cpu: "1", memory: 1Gi }
 ---
 apiVersion: v1
 kind: Service
@@ -50,8 +50,8 @@ metadata:
   namespace: versig
 spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: versig }
-  minReplicas: 2
-  maxReplicas: 5
+  minReplicas: 1
+  maxReplicas: 2
   metrics:
     - type: Resource
       resource:

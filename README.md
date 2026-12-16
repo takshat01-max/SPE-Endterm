@@ -4,13 +4,13 @@ Versig is a domain-specific ML application for offline signature verification. I
 
 ## Run locally
 
-Requirements: Docker and Docker Compose v2. Start the app and the local ELK stack:
+Requirements: Docker and Docker Compose v2. Start the app by itself (one container, lower memory use):
 
 ```sh
-docker compose up --build
+docker compose up --build app
 ```
 
-Open the app at <http://localhost:8501>, Kibana at <http://localhost:5601>, and Elasticsearch at <http://localhost:9200>. In Kibana, import `elk/kibana/versig-dashboard.ndjson` from **Stack Management → Saved Objects → Import**. Open the **Versig operations** dashboard, then use the app once to generate a verification event. For app-only use, `docker build -t versig:local . && docker run --rm -p 8501:8501 versig:local`.
+Open the app at <http://localhost:8501>. To run the memory-intensive logging stack too, use `LOGSTASH_HOST=logstash docker compose --profile observability up --build`; then Kibana is at <http://localhost:5601> and Elasticsearch at <http://localhost:9200>. In Kibana, import `elk/kibana/versig-dashboard.ndjson` from **Stack Management → Saved Objects → Import**. Open the **Versig operations** dashboard, then use the app once to generate a verification event. For direct app-only use, run `docker build -t versig:local . && docker run --rm -p 8501:8501 versig:local`.
 
 ## CI/CD flow
 
@@ -25,7 +25,7 @@ Set the repository variable `DOCKERHUB_USERNAME` to the image namespace. Set `DE
 
 ## Kubernetes and Ansible
 
-Manifests in `k8s/` provide a rolling Deployment, internal Service, health probes, resource bounds, HPA, and the ELK services. GitHub Actions applies the stack and updates the app image tag. The cluster must have a metrics-server for HPA and sufficient memory for PyTorch plus Elasticsearch. To expose the app for a demo, use `kubectl port-forward -n versig service/versig 8501:80` or add an environment-specific Ingress.
+Manifests in `k8s/` provide a single-replica rolling Deployment, internal Service, health probes, resource bounds, HPA (one to two replicas), and the ELK services. GitHub Actions applies the stack and updates the app image tag. The cluster must have a metrics-server for HPA and sufficient memory for PyTorch plus Elasticsearch. To expose the app for a demo, use `kubectl port-forward -n versig service/versig 8501:80` or add an environment-specific Ingress.
 
 Ansible roles in `ansible/roles/` apply the app and observability components as separate units. With cluster credentials available through the normal kubeconfig mechanism:
 

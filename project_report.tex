@@ -1,0 +1,153 @@
+\documentclass[12pt,a4paper]{report}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{float}
+
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!60!black,citecolor=blue!50!black}
+\setlist{nosep}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,backgroundcolor=\color{gray!5},columns=fullflexible}
+
+\title{\textbf{Versig: Signature Verification with an Automated Delivery Pipeline}\\[0.7em]
+\large Software Production Engineering End-Term Project}
+\author{Akshat Kumar Tiwari\\MT2025704\\[0.7em]Abutallah Maniyar\\MT2025703}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Versig is a domain-specific machine-learning application for offline signature verification, delivered through a containerized and automated software production workflow. The application uses Streamlit for its user interface and a PyTorch Siamese convolutional neural network to compare two uploaded signature images. Its delivery stack includes Docker and Docker Compose, GitHub Actions continuous integration and delivery, Kubernetes deployment and autoscaling, Ansible roles, and an Elasticsearch--Logstash--Kibana (ELK) observability stack. This report describes the implemented architecture, key workflows, security decisions, and the deployment conditions needed to operate the release path.
+\end{abstract}
+\tableofcontents
+\listoffigures
+\clearpage
+
+\chapter{Introduction}
+Software Production Engineering applies automation and operational practices across the software development lifecycle. This project demonstrates those practices through Versig, a specialized machine-learning system that compares offline handwritten signatures. In addition to the application, the project provides a repeatable path from source changes to test, container image, Kubernetes rollout, and searchable operational events.
+
+\section{Objectives}
+The project aims to:
+\begin{itemize}
+  \item provide an interactive signature-pair verification application;
+  \item package the application consistently with Docker and Docker Compose;
+  \item validate source changes through automated tests and image builds;
+  \item publish and deploy release images through a controlled CI/CD workflow;
+  \item collect application events in ELK and visualize them in Kibana; and
+  \item demonstrate modular configuration management, credential handling, and Kubernetes autoscaling.
+\end{itemize}
+
+\section{Scope and rubric alignment}
+The evaluation guideline permits equivalent tools when justified. This project uses GitHub Actions instead of Jenkins: GitHub repository events trigger the workflow directly, so a separate Jenkins GitHub Hook Trigger and GITScm polling configuration is not required. The workflow performs validation for pull requests and repository activity, while image publishing and cluster deployment are restricted to approved release events and a deployment-enabled configuration. The project targets the MLOps domain by integrating a trained Siamese model into a deployable service.
+
+\chapter{Application Design}
+\section{User workflow}
+The user uploads two PNG or JPEG signature images in the Streamlit interface and selects \emph{Verify Signatures}. Both images are converted to grayscale, resized to $155\times220$ pixels, converted to tensors, and normalized. The model returns a logit; a sigmoid converts it to a probability. A threshold of 0.5 determines the displayed outcome, with the application showing a confidence measure and the probabilities of genuine and forged outcomes.
+
+\section{Siamese model}
+The model in \texttt{model.py} contains a shared convolutional feature extractor with four convolution, batch-normalization, ReLU, and max-pooling blocks. Adaptive average pooling reduces each image representation to a 256-dimensional vector, which is mapped to a 128-dimensional embedding. The classifier receives both embeddings and their elementwise absolute difference, concatenated to form a 384-dimensional comparison vector. It produces one logit for the pair. The trained weights are loaded from \texttt{model/model.pth}; inference runs without gradient computation and uses CUDA when available, otherwise CPU.
+
+\section{Privacy-conscious application logging}
+The application emits startup and verification outcome events. The log event includes a timestamp, severity, logger, service name, and a short message. Uploaded image bytes and signature content are not included in the event payload. When \texttt{LOGSTASH\_HOST} is set, the application forwards newline-delimited JSON over TCP to Logstash; otherwise the standard stream handler still provides container logs.
+
+\chapter{System Architecture}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=1.25cm and 1.4cm,>=Latex,
+  box/.style={draw,rounded corners,align=center,minimum width=2.6cm,minimum height=0.85cm},
+  small/.style={draw,rounded corners,align=center,minimum width=2.5cm,minimum height=0.8cm}]
+  \node[box] (git) {GitHub repository\\source and manifests};
+  \node[box,right=of git] (actions) {GitHub Actions\\validate / release};
+  \node[box,right=of actions] (docker) {Docker Hub\\versioned image};
+  \node[box,below=of docker] (k8s) {Kubernetes\\Versig Deployment};
+  \node[small,left=of k8s] (app) {Streamlit +\\PyTorch model};
+  \node[small,below=of app] (logstash) {Logstash\\JSON TCP input};
+  \node[small,right=of logstash] (es) {Elasticsearch\\versig-* indices};
+  \node[small,right=of es] (kibana) {Kibana\\dashboard};
+  \draw[->] (git)--(actions);
+  \draw[->] (actions)--(docker);
+  \draw[->] (docker)--(k8s);
+  \draw[->] (k8s)--(app);
+  \draw[->] (app)--(logstash);
+  \draw[->] (logstash)--(es);
+  \draw[->] (es)--(kibana);
+\end{tikzpicture}
+\caption{Versig application delivery and observability flow.}
+\end{figure}
+
+The application can run locally with Docker Compose alongside Elasticsearch, Logstash, and Kibana. In the cluster, Kubernetes manifests deploy the application and the ELK components in the \texttt{versig} namespace. The application service is internal (ClusterIP); a demonstration can reach it using port forwarding or an environment-specific Ingress.
+
+\chapter{DevOps Implementation}
+\section{Version control and automated workflow}
+The GitHub Actions workflow is defined in \texttt{.github/workflows/pipeline.yml}. Its validation job checks out the repository, installs Python dependencies, runs pytest, and builds a Docker image. The weekly scheduled run also audits dependencies with \texttt{pip-audit}. Triggers include pull requests, pushes, published releases, manual dispatch, a weekly schedule, issues, and newly created issue comments. Issue activity and pull requests can validate the project but cannot publish or deploy.
+
+The release job depends on successful validation. It runs only when deployment is enabled and the event is a push to \texttt{main}, a published release, or an authorized manual run. It builds and pushes an image to Docker Hub, applies the Kubernetes manifests, updates the Deployment image, waits for rollout completion, and checks the Streamlit health endpoint. Pushes to \texttt{main} also publish the \texttt{latest} tag. A pull request merge creates a push event on \texttt{main}, which enters the release path.
+
+\section{Containerization}
+The Docker image uses Python 3.11 slim, installs pinned application dependencies, copies the Streamlit application, model code, and trained weights, and exposes port 8501. A container health check probes Streamlit's \texttt{\_stcore/health} endpoint. The Compose file provides the app, Elasticsearch, Logstash, and Kibana with persistent Elasticsearch data. The app forwards structured events to the Logstash service.
+
+\section{Kubernetes deployment and scaling}
+The application manifest defines a single-replica rolling Deployment with one unavailable replica and no surge during rollout to avoid temporary duplicate resource use. Readiness and liveness probes use the Streamlit health endpoint. CPU and memory requests and limits are configured. A ClusterIP Service exposes the application internally. The Horizontal Pod Autoscaler targets 70\% average CPU utilization and scales between one and two replicas. A metrics-server must be installed in the cluster for CPU-based HPA decisions.
+
+\section{Ansible configuration management}
+The Ansible playbook composes separate \texttt{kubernetes} and \texttt{observability} roles. The Kubernetes role creates the namespace, applies the app Deployment, Service, and HPA, and sets the selected image. The observability role applies Elasticsearch, Kibana, Logstash configuration, and service resources. This modular structure allows the application and logging stack to be managed as distinct units.
+
+\section{ELK logging and dashboard}
+The application sends JSON events over TCP to Logstash. The Logstash pipeline decodes newline-delimited JSON and writes events to daily indices named \texttt{versig-YYYY.MM.dd} in Elasticsearch. Kibana connects to Elasticsearch, and the repository includes a saved dashboard export at \texttt{elk/kibana/versig-dashboard.ndjson}. Importing this object allows operators to inspect verification outcomes and application startup events.
+
+\chapter{Security and Reliability}
+\section{Credential management}
+The release workflow supports GitHub OIDC authentication to Vault. The Vault option retrieves Docker Hub credentials and a base64-encoded kubeconfig from KV v2 paths. If Vault is not configured, encrypted GitHub environment secrets can supply the same values. The \texttt{production} environment and the \texttt{DEPLOY\_ENABLED} repository variable gate publication and deployment. Secret values are not stored in source control. The Kubernetes identity must be authorized to manage the resources in the \texttt{versig} namespace.
+
+\section{Release reliability}
+Publishing and deployment occur only after validation succeeds. Kubernetes uses rolling updates, health probes, and a rollout status check; the workflow then tests the service health endpoint through port forwarding. These checks detect failed image builds, unsuccessful rollouts, and an unhealthy application before the workflow reports successful delivery.
+
+\section{Operational requirements and limitations}
+The deployment runner is self-hosted on the machine hosting the KIND cluster because the Kubernetes API endpoint is loopback-only. That runner must be online, have Docker access, and use the correct kubeconfig context. Deployment also requires configured registry credentials, cluster credentials, and \texttt{DEPLOY\_ENABLED=true}; until these are available, validation and image building remain usable while the deployment job is skipped or queued. The cluster needs sufficient memory for PyTorch and Elasticsearch. The included single-node Elasticsearch configuration is appropriate for a demonstration environment and does not provide production-grade high availability or secured transport by itself.
+
+\chapter{Testing and Demonstration}
+The repository includes a pytest check that verifies image preprocessing produces a tensor of shape $(1,1,155,220)$. CI runs the test suite and builds the container image. A demonstration can follow this sequence:
+\begin{enumerate}
+  \item Push a feature branch and open a pull request; show validation and confirm that the PR does not publish or deploy.
+  \item Merge to \texttt{main}; show the image publication, Kubernetes rollout, and health check (when release prerequisites are configured).
+  \item Open the application, upload a pair of signature images, and run verification.
+  \item Import the saved Kibana dashboard if needed and locate the corresponding event under the \texttt{versig-*} index pattern.
+  \item Show the Ansible roles, Vault-backed credential option or encrypted-secret fallback, and the Kubernetes HPA.
+\end{enumerate}
+
+To start the complete local stack, run \texttt{docker compose up --build}. The application is available at \url{http://localhost:8501}, Kibana at \url{http://localhost:5601}, and Elasticsearch at \url{http://localhost:9200}. Import \texttt{elk/kibana/versig-dashboard.ndjson} in Kibana's Saved Objects page to load the dashboard.
+
+\chapter{Conclusion and Future Work}
+Versig combines a domain-specific neural inference application with a practical software delivery pipeline. The repository demonstrates source-driven validation, container packaging, gated image publication, Kubernetes rolling deployment and autoscaling, modular Ansible configuration, and ELK-based operational visibility. Its central design choice is to make the same container image the artifact that is tested, published, and deployed, while keeping deployment credentials outside the repository.
+
+Future improvements include adding a representative labeled evaluation dataset and reporting accuracy, precision, recall, and false acceptance/rejection rates; adding model version metadata and drift monitoring; enabling authenticated and encrypted ELK services for production; and adding persistent storage and high-availability configuration for the cluster logging stack.
+
+\chapter*{Project Rubric Mapping}
+\addcontentsline{toc}{chapter}{Project Rubric Mapping}
+\begin{table}[H]
+\centering
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.33\textwidth}p{0.57\textwidth}}
+\toprule
+\textbf{Evaluation area} & \textbf{Project evidence}\\
+\midrule
+Working project & Streamlit signature comparison app, Docker image, Compose stack, Kubernetes manifests, and CI validation/release workflow.\\
+Automated SDLC & GitHub Actions handles event-driven tests and image builds; gated release workflow publishes and deploys after validation.\\
+Logging and visualization & JSON application events flow through Logstash to Elasticsearch; Kibana dashboard export is included.\\
+Advanced features & Vault OIDC integration option, modular Ansible roles, and Kubernetes HPA (1--2 replicas, CPU target).\\
+Domain-specific project & Offline signature verification using a PyTorch Siamese convolutional network.\\
+Equivalent tooling & GitHub Actions replaces Jenkins because GitHub events trigger the pipeline directly; this is permitted by the guideline's equivalent-tools clause.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

@@ -4,33 +4,41 @@ services:
     image: ${APP_IMAGE:-versig:local}
     ports: ["8501:8501"]
     environment:
-      LOGSTASH_HOST: logstash
+      LOGSTASH_HOST: ${LOGSTASH_HOST:-}
       LOGSTASH_PORT: "5000"
-    depends_on:
-      logstash: { condition: service_started }
     restart: unless-stopped
+    mem_limit: 1g
   elasticsearch:
+    profiles: [observability]
     image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
-      ES_JAVA_OPTS: -Xms512m -Xmx512m
+      ES_JAVA_OPTS: -Xms256m -Xmx256m
     ports: ["9200:9200"]
     volumes: [esdata:/usr/share/elasticsearch/data]
     restart: unless-stopped
+    mem_limit: 768m
   logstash:
+    profiles: [observability]
     image: docker.elastic.co/logstash/logstash:8.15.3
     expose: ["5000"]
     volumes:
       - ./elk/logstash/pipeline:/usr/share/logstash/pipeline:ro
     depends_on: [elasticsearch]
     restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      LS_JAVA_OPTS: -Xms256m -Xmx256m
   kibana:
+    profiles: [observability]
     image: docker.elastic.co/kibana/kibana:8.15.3
     environment:
       ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      NODE_OPTIONS: --max-old-space-size=384
     ports: ["5601:5601"]
     depends_on: [elasticsearch]
     restart: unless-stopped
+    mem_limit: 512m
 volumes:
   esdata:
